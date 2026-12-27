@@ -1,0 +1,3 @@
+// Copy Local.example.xcconfig to Local.xcconfig and fill in your own team. That file stays out of git.
+BUNDLE_PREFIX = com.benyblack
+#include? "Local.xcconfig"

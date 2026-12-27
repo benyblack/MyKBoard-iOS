@@ -1,0 +1,29 @@
+MyKBoard
+Copyright © 2026 Behnam Yousefi
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation. It comes without any warranty. The full text is under GPL-3.0.
+
+MyKBoard contains or builds on the work of others, who keep their own copyrights and terms:
+
+FONT
+Vazirmatn by The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn). SIL Open Font License 1.1.
+
+EMOJI LIST
+Made from emoji-test.txt, © Unicode, Inc. (https://unicode.org). Unicode License v3.
+
+RARE WORDS
+The words autocorrect leaves alone are compact lists made from these spelling dictionaries, as collected by LibreOffice (https://github.com/LibreOffice/dictionaries). They were changed: every word form was written out, and the result stored as a filter.
+• English (US): SCOWL, © 2000-2018 Kevin Atkinson and others. Terms under SCOWL.
+• English (British): by Marco A.G. Pinto, David Bartlett, Brian Kelk and Andrew Brown, based on a word list by Kevin Atkinson. LGPL 3.
+• Swedish: © 2003-19 Göran Andersson. LGPL 3.
+• Persian: Lilak, © 2015 Mostafa Sedaghat Joo (https://github.com/b00f/lilak). Apache License 2.0.
+
+WORD STATISTICS
+How common words are, and which words follow each other, was counted in texts from OPUS (https://opus.nlpl.eu; J. Tiedemann, 2012, Parallel Data, Tools and Interfaces in OPUS). Only the counts are included, not the texts.
+• Film subtitles from http://www.opensubtitles.org/ (P. Lison and J. Tiedemann, 2016, OpenSubtitles2016)
+• News from Global Voices (https://globalvoices.org), written by its authors and translators
+• Wikipedia translations published by the Wikimedia Foundation, written by Wikipedia's authors
+• Proceedings of the European Parliament (P. Koehn, 2005, Europarl)
+
+WORDS NEVER SUGGESTED
+Marked with the help of the List of Dirty, Naughty, Obscene, and Otherwise Bad Words (https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words), changed. CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

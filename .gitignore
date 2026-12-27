@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+build/
+DerivedData/
+*.xcodeproj/
+xcuserdata/
+Config/Local.xcconfig
+__pycache__/
+
+# Written by xcodegen
+Info.plist
+*.entitlements

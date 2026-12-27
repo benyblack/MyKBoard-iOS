@@ -1,0 +1,85 @@
+name: MyKBoard
+options:
+  deploymentTarget: { iOS: "17.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+settings:
+  base:
+    MARKETING_VERSION: 0.1
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: 5.10
+    TARGETED_DEVICE_FAMILY: 1
+    CODE_SIGN_STYLE: Automatic
+    GENERATE_INFOPLIST_FILE: NO
+    APP_GROUP: group.$(BUNDLE_PREFIX).mykboard
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  MyKBoardCore: { path: Core }
+targets:
+  MyKBoard:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - { path: Licenses, type: folder, buildPhase: resources }
+    dependencies:
+      - target: Keyboard
+      - package: MyKBoardCore
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: MyKBoard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes: [{ CFBundleURLName: settings, CFBundleURLSchemes: [mykboard] }]
+        ITSAppUsesNonExemptEncryption: false
+        AppGroup: $(APP_GROUP)
+    entitlements:
+      path: App/App.entitlements
+      properties: { com.apple.security.application-groups: [$(APP_GROUP)] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).mykboard
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  Keyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Keyboard
+      - Shared
+      - { path: Dictionaries, type: folder, buildPhase: resources }
+    dependencies:
+      - package: MyKBoardCore
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: MyKBoard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        AppGroup: $(APP_GROUP)
+        UIAppFonts: [Vazirmatn-Medium.ttf, Vazirmatn-Bold.ttf]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: true
+            PrefersRightToLeft: false
+            PrimaryLanguage: mul
+            RequestsOpenAccess: true
+    entitlements:
+      path: Keyboard/Keyboard.entitlements
+      properties: { com.apple.security.application-groups: [$(APP_GROUP)] }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_PREFIX).mykboard.keyboard
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+schemes:
+  MyKBoard:
+    build: { targets: { MyKBoard: all } }
+    run: { config: Debug }

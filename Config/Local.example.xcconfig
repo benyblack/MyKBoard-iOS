@@ -1,0 +1,4 @@
+// Your team ID, from developer.apple.com under Membership details.
+DEVELOPMENT_TEAM = ABCDE12345
+// Anything but com.benyblack, as every bundle identifier belongs to one team.
+BUNDLE_PREFIX = com.example
