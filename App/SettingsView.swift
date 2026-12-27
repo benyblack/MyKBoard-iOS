@@ -39,6 +39,7 @@ struct SettingsView: View {
     @State private var importing = false
     @State private var asking: Question?
     @State private var remark: String?
+    @State private var showing: Guide?
 
     private enum Question: Identifiable {
         case words, glides
@@ -79,6 +80,7 @@ struct SettingsView: View {
                 }
             }
         }
+        .sheet(item: $showing) { GuideView(guide: $0) }
         .alert(remark ?? "", isPresented: Binding { remark != nil } set: { if !$0 { remark = nil } }) {}
     }
 
@@ -92,8 +94,8 @@ struct SettingsView: View {
 
     private var setup: some View {
         Section {
-            step(turnedOn, "Keyboard is turned on", "Turn the keyboard on", "In Settings: General → Keyboard → Keyboards → Add New Keyboard → MyKBoard")
-            step(fullAccessAt > 0, "Full access has been used", "Allow full access, if you like", "In the same list: MyKBoard → Allow Full Access")
+            step(turnedOn, "Keyboard is turned on", .turnOn)
+            step(fullAccessAt > 0, "Full access has been used", .fullAccess)
             TextField("Try it here: hold the globe to switch to MyKBoard", text: $sample, axis: .vertical)
                 .lineLimit(3...6)
                 .focused($typing)
@@ -106,16 +108,20 @@ struct SettingsView: View {
         }
     }
 
-    private func step(_ done: Bool, _ after: String, _ before: String, _ way: String) -> some View {
-        Button { UIApplication.shared.open(URL(string: UIApplication.openSettingsURLString)!) } label: {
-            Label {
-                VStack(alignment: .leading) {
-                    Text(done ? after : before)
-                    if !done { Text(way).font(.footnote).foregroundStyle(.secondary) }
-                }
-            } icon: { Image(systemName: done ? "checkmark.circle.fill" : "circle") }
+    /// iOS offers no link to its keyboard list, and the app's own page in Settings has no way to add the keyboard, so a tap shows the steps.
+    @ViewBuilder private func step(_ done: Bool, _ after: String, _ guide: Guide) -> some View {
+        if done {
+            Label(after, systemImage: "checkmark.circle.fill")
+        } else {
+            Button { typing = false; showing = guide } label: {
+                Label {
+                    VStack(alignment: .leading) {
+                        Text(guide.title)
+                        Text("Tap to see how").font(.footnote).foregroundStyle(.secondary)
+                    }
+                } icon: { Image(systemName: "circle") }
+            }
         }
-        .tint(done ? .secondary : .accentColor)
     }
 
     private var languages: some View {
