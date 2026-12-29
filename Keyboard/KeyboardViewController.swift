@@ -55,6 +55,21 @@ final class KeyboardViewController: UIInputViewController {
     /// Set right after an autocorrection, so that backspace can undo it.
     private var undo: Correction?
 
+    private struct Learned { let word: String, times: Int, previous: String? }
+
+    /// A word made final with a space after it.
+    private struct Finished {
+        let word: String, previous: String?, suggestions: [String], learned: Learned?
+        let glide: GlideLog.Entry? // recorded once the user goes on
+    }
+
+    /// Set right after a word and its space, so that backspace can take the word up again.
+    private var finished: Finished?
+
+    /// The word as it was when backspace returned to it, and how often it still has to be learned. It was fine
+    /// before, so it isn't corrected unless it changes.
+    private var resumed: (word: String, times: Int)?
+
     /// The space before the cursor was added by the keyboard, so punctuation may replace it.
     private var autoSpace = false
     private var lastSpace = Date.distantPast
@@ -187,14 +202,25 @@ final class KeyboardViewController: UIInputViewController {
         predictNext()
     }
 
+    /// Call `predictNext` after this.
     private func resetWord() {
         word = ""
         glided = false
-        undo = nil
+        resumed = nil
+        settle()
         autoSpace = false
         glideRecord = nil
-        clearSuggestions()
+        dropSuggestions()
     }
+
+    /// The user went on, so backspace no longer returns to the last word.
+    private func settle() {
+        undo = nil
+        if let glide = finished?.glide { dictionaries.record(glide) }
+        finished = nil
+    }
+
+    private static func plain(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "’", with: "'") }
 
     // MARK: - Changes in the text field
 
@@ -223,11 +249,10 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func checkField() {
-        func plain(_ s: String) -> String { s.lowercased().replacingOccurrences(of: "’", with: "'") }
-        let before = plain(field.reported)
+        let before = Self.plain(field.reported)
         // The user moved the cursor away from the word being entered, or the app changed the text.
-        if !word.isEmpty && !before.hasSuffix(plain(word)) { resetWord() }
-        if let undo, !before.hasSuffix(plain(undo.committed) + " ") { self.undo = nil }
+        if !word.isEmpty && !before.hasSuffix(Self.plain(word)) { resetWord() }
+        if let last = undo?.committed ?? finished?.word, !before.hasSuffix(Self.plain(last) + " ") { settle() }
         if autoSpace && !before.hasSuffix(" ") { autoSpace = false }
         if word.isEmpty {
             updateAutoShift()
@@ -247,12 +272,9 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Offers likely next words when nothing is being typed.
     private func predictNext() {
-        guard word.isEmpty, spaces, Prefs.on(Prefs.nextWords), let engine else { return }
+        guard word.isEmpty else { return }
         let before = field.before
-        if before.last.map(Self.isLetterOrDigit) == true {
-            if predicting { clearSuggestions() }
-            return
-        }
+        guard spaces, Prefs.on(Prefs.nextWords), let engine, before.last.map(Self.isLetterOrDigit) != true else { return clearSuggestions() }
         let context = Engine.context(before)
         engine.mixSecondary = Prefs.on(Prefs.mixEnglish)
         let request = generation.next(), generation = generation
@@ -271,7 +293,7 @@ final class KeyboardViewController: UIInputViewController {
     // MARK: - Typing
 
     private func type(_ text: String, at: CGPoint?) {
-        undo = nil
+        settle()
         if !composes {
             field.insert(text)
         } else if text.first?.isLetter == true || !word.isEmpty && !glided && Self.isWordPart(text) {
@@ -280,6 +302,7 @@ final class KeyboardViewController: UIInputViewController {
                 field.insert(" ")
             }
             autoSpace = false
+            glideRecord = nil // no longer the glided word
             if word.isEmpty { previous = contextHere(insideWord: false) }
             touches.add(word.utf16.count, at.map { Float($0.x) } ?? .nan, at.map { Float($0.y) } ?? .nan)
             word += text
@@ -296,7 +319,7 @@ final class KeyboardViewController: UIInputViewController {
                 autoSpace = false
                 field.insert(text)
             }
-            clearSuggestions()
+            dropSuggestions()
         }
         if keys.shift == .on { keys.shift = .off }
         if word.isEmpty {
@@ -310,7 +333,8 @@ final class KeyboardViewController: UIInputViewController {
 
     private func space() {
         let hadWord = !word.isEmpty
-        let corrected = finishWord(correct: true)
+        settle()
+        let corrected = finishWord(correct: true, spaceFollows: true)
         let before = hadWord || !spaces || -lastSpace.timeIntervalSinceNow > 0.6 ? "" : field.before.suffix(2)
         if before.count == 2, before.last == " ", Self.isLetterOrDigit(before.first!) {
             field.delete()
@@ -321,15 +345,16 @@ final class KeyboardViewController: UIInputViewController {
         undo = corrected
         autoSpace = false
         lastSpace = Date()
-        clearSuggestions()
+        dropSuggestions()
         if page != .letters && composes { showPage(.letters) }
         updateAutoShift()
         predictNext()
     }
 
     private func backspace() {
-        let undoing = undo
+        let undoing = undo, last = finished
         undo = nil
+        finished = nil
         autoSpace = false
         if let undoing {
             field.delete()
@@ -343,11 +368,19 @@ final class KeyboardViewController: UIInputViewController {
             field.delete(word)
             resetWord()
         } else if !word.isEmpty {
+            glideRecord = nil
             word = word.strokes.dropLast().joined()
             field.delete()
-            if word.isEmpty { clearSuggestions() } else { requestSuggestions() }
+            if word.isEmpty { dropSuggestions() } else { requestSuggestions() }
         } else {
+            let selected = textDocumentProxy.selectedText?.isEmpty == false
             field.delete()
+            if let last, !selected, panel == nil, Self.plain(field.before).hasSuffix(Self.plain(last.word)) {
+                resume(last)
+            } else {
+                if let glide = last?.glide { dictionaries.record(glide) }
+                if !selected, panel == nil { resumeWordBefore() }
+            }
         }
         if word.isEmpty {
             updateAutoShift()
@@ -355,13 +388,48 @@ final class KeyboardViewController: UIInputViewController {
         }
     }
 
+    /// Takes up the word just finished, with the suggestions it had, as if it had not been chosen yet.
+    private func resume(_ last: Finished) {
+        if let learned = last.learned {
+            engine?.unlearn(learned.word, times: learned.times, previous: learned.previous)
+            dictionaries.saveSoon()
+        }
+        resume(last.word, after: last.previous, times: last.learned?.times ?? 1)
+        glideRecord = last.glide
+        if last.suggestions.isEmpty { return requestSuggestions() }
+        dropSuggestions()
+        // The word itself first, as that is what space will commit.
+        suggestions = Self.distinct([last.word] + last.suggestions.prefix(Self.strip))
+        keys.setSuggestions(Array(suggestions.prefix(Self.strip)), emphasise: true)
+    }
+
+    /// Takes up an earlier word if the cursor is now right after it.
+    private func resumeWordBefore() {
+        guard composes else { return }
+        let before = field.before
+        let joins: Set<Character> = ["'", "’", "\u{200C}"]
+        let run = before.reversed().prefix { Self.isLetterOrDigit($0) || joins.contains($0) }.reversed().drop(while: joins.contains)
+        guard run.first?.isLetter == true, textDocumentProxy.documentContextAfterInput?.first.map(Self.isLetterOrDigit) != true else { return }
+        resume(String(run).replacingOccurrences(of: "’", with: "'"), after: Engine.context(String(before.dropLast(run.count))), times: 0)
+        requestSuggestions()
+    }
+
+    private func resume(_ text: String, after context: String?, times: Int) {
+        word = text
+        previous = context
+        touches = .init()
+        resumed = (text, times)
+        updateAutoShift()
+    }
+
     private func enter() {
         finishWord(correct: false)
-        undo = nil
+        settle()
         autoSpace = false
-        clearSuggestions()
+        dropSuggestions()
         field.insert("\n")
         updateAutoShift()
+        predictNext()
     }
 
     // MARK: - Shift, pages, languages
@@ -410,7 +478,8 @@ final class KeyboardViewController: UIInputViewController {
         let next = Lang.after(lang, Prefs.languages)
         if next == lang { return advanceToNextInputMode() }
         finishWord(correct: false)
-        clearSuggestions()
+        settle()
+        dropSuggestions()
         lang = next
         State.lang = next
         loadEngine()
@@ -424,29 +493,39 @@ final class KeyboardViewController: UIInputViewController {
 
     /// Makes the current word final. Returns the correction if autocorrect changed it.
     @discardableResult
-    private func finishWord(correct: Bool) -> Correction? {
+    private func finishWord(correct: Bool, spaceFollows: Bool = false) -> Correction? {
         if word.isEmpty { return nil }
-        let typed = word
+        let typed = word, unchanged = typed == resumed?.word
         var result = typed
-        if correct && !glided && corrects && Prefs.on(Prefs.autocorrect) {
+        if correct && !glided && !unchanged && corrects && Prefs.on(Prefs.autocorrect) {
             let tap = tapResult?.typed == typed ? tapResult : engine?.tap(typed, previous: previous, touches: touches.of(typed.utf16.count))
             result = tap?.correction ?? typed
         }
         if result != typed { field.replace(typed, result) }
-        learn(result)
-        if glided { keepRecord(result) }
+        let learned = learn(result, times: unchanged ? resumed?.times ?? 1 : 1)
+        if spaceFollows && result == typed && (!unchanged || resumed?.times != 0) {
+            // Suggestions for fewer letters may still be on show.
+            let current = glided || unchanged || tapResult?.typed == typed
+            finished = Finished(word: result, previous: previous, suggestions: current ? suggestions : [], learned: learned, glide: chosen(result))
+        } else {
+            keepRecord(result)
+        }
         previous = contextAfter(result)
         word = ""
         glided = false
+        resumed = nil
         tapResult = nil
         return result != typed ? Correction(typed: typed, committed: result) : nil
     }
 
-    private func learn(_ text: String, times: Int = 1) {
-        guard learns, let engine, text.contains(where: \.isLetter), !text.contains(where: { $0.isNumber || $0.isWhitespace }),
-              text.count > 1 || lang.rtl || engine.isKnown(text) else { return }
-        engine.learn(engine.usualForm(text), times: times, previous: previous)
+    @discardableResult
+    private func learn(_ text: String, times: Int = 1) -> Learned? {
+        guard times > 0, learns, let engine, text.contains(where: \.isLetter), !text.contains(where: { $0.isNumber || $0.isWhitespace }),
+              text.count > 1 || lang.rtl || engine.isKnown(text) else { return nil }
+        let learned = Learned(word: engine.usualForm(text), times: times, previous: previous)
+        engine.learn(learned.word, times: times, previous: previous)
         dictionaries.saveSoon()
+        return learned
     }
 
     /// The context once `text` follows `previous`. A correction can be two words, as in «فکر کردم».
@@ -454,12 +533,16 @@ final class KeyboardViewController: UIInputViewController {
         Engine.context(previous, text.split(separator: " ").map { engine?.usualForm(String($0)) ?? String($0) }.joined(separator: " "))
     }
 
-    private func keepRecord(_ chosen: String) {
-        if var record = glideRecord {
-            record.chosen = chosen
-            dictionaries.record(record)
-        }
-        glideRecord = nil
+    private func keepRecord(_ text: String) {
+        if let glide = chosen(text) { dictionaries.record(glide) }
+    }
+
+    /// Takes the last glide, with the word the user settled on.
+    private func chosen(_ text: String) -> GlideLog.Entry? {
+        defer { glideRecord = nil }
+        var glide = glideRecord
+        glide?.chosen = text
+        return glide
     }
 
     private func applyGlideShift(_ text: String) -> String {
@@ -471,7 +554,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     private func requestSuggestions() {
-        guard let engine else { return }
+        guard let engine else { return clearSuggestions() }
         engine.mixSecondary = Prefs.on(Prefs.mixEnglish)
         let typed = word, context = previous, touched = touches.of(typed.utf16.count)
         let request = generation.next(), generation = generation
@@ -489,7 +572,7 @@ final class KeyboardViewController: UIInputViewController {
 
     private func show(_ result: Engine.TapResult) {
         // First what space will commit, then the literal text, then the rest.
-        let correction = corrects && Prefs.on(Prefs.autocorrect) ? result.correction : nil
+        let correction = corrects && Prefs.on(Prefs.autocorrect) && result.typed != resumed?.word ? result.correction : nil
         suggestions = Self.distinct([correction, result.typed].compactMap { $0 } + result.words)
         keys.setSuggestions(Array(suggestions.prefix(Self.strip)), emphasise: true)
     }
@@ -498,11 +581,17 @@ final class KeyboardViewController: UIInputViewController {
         words.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
-    private func clearSuggestions() {
+    /// Forgets the suggestions, but leaves the old words in the strip until `predictNext` or `requestSuggestions`
+    /// has new ones, a moment later. An empty strip shows the tools, which would flash up after every word.
+    private func dropSuggestions() {
         generation.next()
         suggestions = []
         predicting = false
         tapResult = nil
+    }
+
+    private func clearSuggestions() {
+        dropSuggestions()
         keys.setSuggestions([], emphasise: false)
     }
 }
@@ -530,15 +619,16 @@ extension KeyboardViewController: KeyboardViewDelegate {
 
     func onMoveCursor(_ steps: Int) {
         finishWord(correct: false)
-        undo = nil
+        settle()
         autoSpace = false
-        clearSuggestions()
+        dropSuggestions()
         field.moveCursor(steps)
+        checkFieldSoon()
     }
 
     func onDeleteWords(_ total: Int) {
         if !word.isEmpty { resetWord() }
-        undo = nil
+        settle()
         autoSpace = false
         while deleted.count < total {
             // The last word with the spaces after it, or a run of spaces.
@@ -555,7 +645,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
 
     func onDeleteWordsEnd() {
         deleted = []
-        clearSuggestions()
+        dropSuggestions()
         updateAutoShift()
         predictNext()
     }
@@ -584,7 +674,7 @@ extension KeyboardViewController: KeyboardViewDelegate {
         predicting = false
         glideRecord = Prefs.on(Prefs.recordGlides) && learns
             ? GlideLog.Entry(lang: lang, chosen: word, first: word, previous: previous, xs: xs, ys: ys) : nil
-        undo = nil
+        settle()
         autoSpace = false
         field.insert(word)
         keys.setSuggestions(Array(suggestions.prefix(Self.strip)), emphasise: true)
@@ -609,6 +699,9 @@ extension KeyboardViewController: KeyboardViewDelegate {
         guard suggestions.indices.contains(index), !word.isEmpty || predicting else { return }
         let picked = suggestions[index]
         let literal = !predicting && !glided && picked == word
+        // Choosing the text as typed is a deliberate "this is a word".
+        var times = literal ? 2 : 1
+        if let resumed, resumed.word == picked, resumed.times > 0 { times = resumed.times }
         if predicting {
             previous = contextHere(insideWord: true)
             if let last = field.before.last, !last.isWhitespace, !Self.opening.contains(last) { field.insert(" ") }
@@ -617,10 +710,9 @@ extension KeyboardViewController: KeyboardViewDelegate {
             field.replace(word, picked)
         }
         if spaces { field.insert(" ") }
-        // Choosing the text as typed is a deliberate "this is a word".
-        learn(picked, times: literal ? 2 : 1)
-        if glided { keepRecord(picked) }
+        let last = Finished(word: picked, previous: previous, suggestions: suggestions, learned: learn(picked, times: times), glide: chosen(picked))
         resetWord()
+        finished = last
         autoSpace = spaces
         if keys.shift == .on { keys.shift = .off }
         updateAutoShift()
@@ -696,7 +788,8 @@ extension KeyboardViewController: PanelViewDelegate {
     private func openPanel() -> PanelView {
         closePanel()
         finishWord(correct: false)
-        clearSuggestions()
+        settle()
+        dropSuggestions()
         keys.isHidden = true
         let panel = PanelView()
         panel.delegate = self
@@ -727,7 +820,7 @@ extension KeyboardViewController: PanelViewDelegate {
     }
 
     func onPanelText(_ text: String) {
-        undo = nil
+        settle()
         autoSpace = false
         field.insert(text)
     }

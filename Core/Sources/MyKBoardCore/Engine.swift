@@ -119,6 +119,14 @@ public final class Engine: @unchecked Sendable {
         if previous.contains(" ") { user.addPair(previous, word) }
     }
 
+    /// Takes back `learn` with the same arguments, for a word the user returned to.
+    public func unlearn(_ word: String, times: Int = 1, previous: String? = nil) {
+        user.remove(word, times, isOffered)
+        guard let previous else { return }
+        user.removePair(Self.lastWord(previous), word)
+        if previous.contains(" ") { user.removePair(previous, word) }
+    }
+
     /// The user rejected a correction. Once may be a slip of the finger, so it takes two to learn the word.
     public func rejectCorrection(_ typed: String) { learn(typed) }
 

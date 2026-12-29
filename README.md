@@ -30,6 +30,7 @@ Without it the keyboard still learns your words, but the app can't show, export 
 
 - Glide across letters to write a word; the strip shows alternatives. Backspace removes the whole glided word.
 - The strip also guesses the next word, from the one before it and from phrases you have used.
+- Backspace right after a finished word brings its suggestions back, to pick another one.
 - Drag left from backspace to delete whole words; drag back to restore them.
 - Smiley: emoji (hold one for skin tones). Three dots: clipboard, one-handed keyboard, settings, hide the keyboard.
 - EN, SV or فا: next language. Hold it for the iPhone's other keyboards. Languages you don't need can be turned off in the app.

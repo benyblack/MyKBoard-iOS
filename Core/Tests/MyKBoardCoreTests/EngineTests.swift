@@ -75,6 +75,23 @@ final class EngineTests: XCTestCase {
         assertKept(en, ["teh"])
     }
 
+    func testUnlearnsAWordTheUserReturnedTo() {
+        let en = Support.engine(.en)
+        en.learn("zorbly", previous: "good morning")
+        let before = en.user.all()
+        en.learn("zorbly", times: 2, previous: "good morning")
+        en.learn("hello", previous: "<s>")
+        XCTAssertTrue(en.user.isLearned("zorbly"))
+        XCTAssertTrue(en.tap("zorbl").words.contains("zorbly"))
+        en.unlearn("hello", previous: "<s>")
+        en.unlearn("zorbly", times: 2, previous: "good morning")
+        XCTAssertEqual(en.user.all(), before)
+        XCTAssertFalse(en.tap("zorbl").words.contains("zorbly"))
+        en.unlearn("zorbly", times: 2, previous: "good morning")
+        en.unlearn("neverseen", previous: "good")
+        XCTAssertEqual(en.user.all(), [:])
+    }
+
     func testForgetsOneWord() {
         let en = Support.engine(.en)
         en.learn("teh", times: 2, previous: "don't")

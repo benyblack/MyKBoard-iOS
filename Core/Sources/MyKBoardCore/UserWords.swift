@@ -50,6 +50,31 @@ public final class UserWords: @unchecked Sendable {
         }
     }
 
+    /// Takes back `add` and `addPair`.
+    func remove(_ word: String, _ times: Int, _ offered: (String) -> Bool) {
+        lock.withLock {
+            guard let before = counts[word] else { return }
+            counts[word] = before > times ? before - times : nil
+            changes += 1
+            if before >= Self.learned && !offered(word) { rebuild(offered) }
+        }
+    }
+
+    func removePair(_ previous: String, _ next: String) {
+        lock.withLock {
+            let previous = previous.lowercased()
+            guard let n = pairs[previous]?[next] else { return }
+            if n > 1 {
+                pairs[previous]?[next] = n - 1
+            } else {
+                pairs[previous]?[next] = nil
+                pairCount -= 1
+                if pairs[previous]?.isEmpty == true { pairs[previous] = nil }
+            }
+            changes += 1
+        }
+    }
+
     /// Words that followed `previous`, with counts.
     func followers(_ previous: String) -> [String: Int] { lock.withLock { pairs[previous.lowercased()] ?? [:] } }
 
