@@ -148,6 +148,7 @@ final class KeyboardViewController: UIInputViewController {
         super.viewWillDisappear(animated)
         keys.cancelTouches()
         finishWord(correct: false)
+        settle()
         dictionaries.save()
     }
 
